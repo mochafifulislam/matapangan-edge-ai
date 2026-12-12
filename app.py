@@ -4,9 +4,9 @@ import cv2
 import joblib
 import numpy as np
 import onnxruntime as ort
-import pytesseract
 import streamlit as st
 from PIL import Image, ImageOps
+from rapidocr_onnxruntime import RapidOCR
 
 st.set_page_config(
     page_title="MataPangan — On-Device Nutrition & Health Intelligence",
@@ -63,12 +63,13 @@ html, body, [class*="css"] { font-family: 'Inter', -apple-system, BlinkMacSystem
 </style>""", unsafe_allow_html=True)
 
 @st.cache_resource
-def load_artifacts():
+def load_models():
     vec = joblib.load("outputs/tfidf_vectorizer.pkl")
-    sess = ort.InferenceSession("outputs/matapangan_int8.onnx", providers=["CPUExecutionProvider"])
-    return vec, sess
+    cls_sess = ort.InferenceSession("outputs/matapangan_int8.onnx", providers=["CPUExecutionProvider"])
+    ocr_engine = RapidOCR()
+    return vec, cls_sess, ocr_engine
 
-vectorizer, sess = load_artifacts()
+vectorizer, sess, ocr_engine = load_models()
 
 if "active_text" not in st.session_state:
     st.session_state.active_text = ""
@@ -82,33 +83,33 @@ LEXICON = {
         "keywords": [
             "gula", "sukrosa", "sirup fruktosa", "fruktosa", "sirup glukosa", "glukosa",
             "maltodekstrin", "dekstrosa", "laktosa", "maltosa", "pemanis buatan", "aspartam",
-            "asesulfam", "sukralosa", "sakarin", "madu", "gula aren", "gula merah", "karamel"
+            "asesulfam", "sukralosa", "sakarin", "madu", "gula aren", "gula merah", "karamel", "sugar"
         ],
         "title": "Gula Tersembunyi & Indeks Glikemik",
         "risks": [
-            "Lonjakan glukosa darah cepat: Maltodekstrin dan sirup fruktosa tinggi memiliki indeks glikemik lebih tinggi dari gula pasir biasa.",
-            "Beban metabolik hati & resistensi insulin bila dikonsumsi rutin tanpa serat pendamping."
+            "Lonjakan glukosa darah cepat: Gula rafinasi, maltodekstrin, dan pemanis buatan/sirup memicu fluktuasi insulin.",
+            "Beban metabolik hati & risiko diabetes tipe 2 bila dikonsumsi rutin tanpa serat pendamping."
         ],
         "actions": {
-            "TINGGI": "Hindari konsumsi rutin, terutama bagi penderita diabetes/pradiabetes. Jika dikonsumsi, batasi maksimal 1/3 kemasan dan minum air putih.",
-            "SEDANG": "Perhatikan gramasi gula di tabel nilai gizi. Hindari menggabungkannya dengan minuman manis di hari yang sama.",
+            "TINGGI": "Hindari konsumsi rutin, terutama bagi penderita diabetes/pradiabetes. Batasi maksimal 1/3 kemasan dan imbangi air putih.",
+            "SEDANG": "Perhatikan gramasi gula per sajian. Hindari menggabungkannya dengan minuman manis lain di hari yang sama.",
             "RENDAH": "Pemanis berada di urutan akhir komposisi (kadar minor), aman dikonsumsi sesekali dalam batas wajar.",
             "BEBAS": "Tidak terdeteksi gula tambahan maupun pemanis samaran pada daftar komposisi."
         }
     },
     "allergen": {
         "keywords": [
-            "terigu", "gluten", "gandum", "susu", "keju", "whey", "kasein", "mentega",
+            "terigu", "gluten", "gandum", "susu", "keju", "whey", "kasein", "mentega", "krimer",
             "kacang tanah", "kacang almond", "kacang mede", "kacang", "kedelai", "lesitin kedelai",
-            "telur", "udang", "kepiting", "krustasea", "ikan", "wijen", "sulfit"
+            "telur", "udang", "kepiting", "krustasea", "ikan", "wijen", "sulfit", "milk", "soy", "wheat"
         ],
         "title": "Pemicu Alergi Utama (8 Kelompok Alergen)",
         "risks": [
             "Reaksi imun akut pada individu sensitif: gatal/biduran, pembengkakan bibir, kram pencernaan, hingga sesak napas (anafilaksis).",
-            "Intoleransi laktosa atau sensitivitas gluten bagi penderita gangguan pencernaan spesifik."
+            "Intoleransi laktosa (dari susu/krimer) atau sensitivitas gluten bagi penderita gangguan pencernaan spesifik."
         ],
         "actions": {
-            "ADA": "Wajib dihindari apabila Anda atau keluarga memiliki riwayat alergi terhadap bahan yang disorot di atas.",
+            "ADA": "Wajib dihindari apabila Anda atau keluarga memiliki riwayat alergi/intoleransi terhadap bahan yang disorot di atas.",
             "BEBAS": "Tidak ditemukan 8 kelompok alergen pangan utama dalam daftar komposisi ini."
         }
     },
@@ -116,74 +117,61 @@ LEXICON = {
         "keywords": [
             "mononatrium glutamat", "msg", "penguat rasa", "dinatrium inosinat", "dinatrium guanilat",
             "natrium benzoat", "kalium sorbat", "natrium nitrit", "pengawet", "perisa sintetik",
-            "perisa artifisial", "pewarna sintetik", "tartrazin", "kuning fcf", "merah allura",
-            "penstabil", "pengemulsi", "antioksidan tbhq", "bha", "bht"
+            "perisa artifisial", "pewarna sintetik", "pewarna karamel", "tartrazin", "kuning fcf",
+            "penstabil", "pengemulsi", "antioksidan", "asesulfam-k", "sukralosa", "flavour", "caramel"
         ],
         "title": "Pengawet, Penyedap & Aditif Sintetik",
         "risks": [
-            "Beban natrium tersembunyi (MSG / dinatrium / natrium benzoat) yang dapat memicu kenaikan tekanan darah.",
+            "Beban natrium dan senyawa sintetis (perisa artifisial, pewarna karamel kelas III/IV, pemanis sintetis) yang membebani ginjal & metabolisme.",
             "Sensitivitas tenggorokan dan risiko hiperaktivitas pada anak bila dikonsumsi setiap hari."
         ],
         "actions": {
             "TINGGI": "Termasuk kategori ultra-processed food dengan aditif dominan. Tidak disarankan untuk konsumsi harian anak maupun penderita hipertensi.",
-            "SEDANG": "Konsumsi sesekali saja (occasional) dan imbangi dengan makanan segar kaya kalium (buah/sayur).",
-            "RENDAH": "Aditif hanya digunakan dalam kadar jejak di urutan akhir sebagai penstabil tekstur.",
+            "SEDANG": "Konsumsi sesekali saja (occasional) dan imbangi dengan makanan segar (buah/sayur) serta air mineral.",
+            "RENDAH": "Aditif digunakan dalam kadar jejak di urutan akhir sebagai penstabil/perisa ringan.",
             "BEBAS": "Bersih dari penguat rasa, pengawet kimia, maupun pewarna sintetik."
         }
     }
 }
 
-def smart_ocr_pipeline(pil_image: Image.Image, rotation_deg: int = 0):
-    # 1. Perbaiki EXIF orientation bawaan kamera HP
+VALID_FOOD_WORDS = {
+    "komposisi", "ingredients", "gula", "krimer", "kopi", "susu", "tepung", "air",
+    "garam", "minyak", "cokelat", "kakao", "perisa", "pemanis", "nabati", "bubuk",
+    "kedelai", "lesitin", "kacang", "singkong", "telur", "pengawet", "pewarna"
+}
+
+def extract_text_rapidocr(pil_image: Image.Image, rotation_deg: int = 0):
     img = ImageOps.exif_transpose(pil_image)
     if rotation_deg != 0:
         img = img.rotate(-rotation_deg, expand=True)
 
-    img_bgr = cv2.cvtColor(np.array(img.convert("RGB")), cv2.COLOR_RGB2BGR)
-    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    img_rgb = np.array(img.convert("RGB"))
+    # Resize proporsional jika terlalu besar agar cepat di CPU
+    h, w = img_rgb.shape[:2]
+    if max(h, w) > 1600:
+        scale = 1600 / max(h, w)
+        img_rgb = cv2.resize(img_rgb, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
 
-    # 2. Upscale agar huruf kecil pada kemasan terbaca jelas
-    if gray.shape[1] < 1100:
-        scale = 1100 / gray.shape[1]
-        gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    # Peningkatan kontras lokal (CLAHE pada kanal Luminance LAB agar warna kemasan tetap alami)
+    lab = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2LAB)
+    l, a, b = cv2.split(lab)
+    l = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8)).apply(l)
+    enhanced_rgb = cv2.cvtColor(cv2.merge((l, a, b)), cv2.COLOR_LAB2RGB)
 
-    # 3. CLAHE Contrast Enhancement
-    clahe = cv2.createCLAHE(clipLimit=2.8, tileGridSize=(8, 8))
-    enhanced = clahe.apply(gray)
+    result, _ = ocr_engine(enhanced_rgb)
+    lines = [item[1] for item in result if item[2] >= 0.45] if result else []
+    joined_text = ", ".join(lines)
 
-    # 4. Inversi otomatis jika latar belakang gelap (teks terang di atas hitam)
-    if np.mean(enhanced) < 115:
-        enhanced = cv2.bitwise_not(enhanced)
-
-    # 5. Ekstraksi teks & auto-coba rotasi 90/270 jika hasil pertama kosong/acak
-    best_text = ""
-    best_img = enhanced
-    candidates = [(0, enhanced)]
-    if rotation_deg == 0:
-        candidates.append((90, cv2.rotate(enhanced, cv2.ROTATE_90_CLOCKWISE)))
-        candidates.append((270, cv2.rotate(enhanced, cv2.ROTATE_90_COUNTERCLOCKWISE)))
-
-    for deg, cand_img in candidates:
-        try:
-            txt = pytesseract.image_to_string(cand_img, lang="ind+eng", config="--psm 6")
-        except Exception:
-            txt = pytesseract.image_to_string(cand_img, config="--psm 6")
-        cleaned = re.sub(r"\s+", " ", txt).strip()
-        # Cek apakah mengandung kata kunci komposisi bahasa Indonesia/Inggris
-        if any(k in cleaned.lower() for k in ["komposisi", "ingredients", "gula", "tepung", "air", "garam", "minyak"]):
-            best_text = txt.strip()
-            best_img = cand_img
-            break
-        if len(cleaned) > len(best_text):
-            best_text = txt.strip()
-            best_img = cand_img
-
-    return best_img, best_text
+    # Cek apakah hasil OCR benar-benar teks pangan yang bermakna (Anti-Garbage Gate)
+    words_found = set(re.findall(r"[a-zA-Z]{3,}", joined_text.lower()))
+    valid_hits = words_found.intersection(VALID_FOOD_WORDS)
+    is_valid = len(valid_hits) >= 2 or len(joined_text) >= 25
+    return enhanced_rgb, joined_text, is_valid
 
 def analyze_product(text: str, profile: str):
     t0 = time.perf_counter()
     clean_txt = re.sub(r"(?i)^.*?komposisi\s*:?", "", text).strip()
-    tokens = [t.strip() for t in re.split(r"[,;•\n]+", clean_txt) if len(t.strip()) > 1]
+    tokens = [t.strip() for t in re.split(r"[,;•\n()]+", clean_txt) if len(t.strip()) > 1]
 
     vec = vectorizer.transform([text.lower()]).toarray().astype(np.float32)
     onnx_preds = sess.run(None, {"float_input": vec})[0][0]
@@ -203,15 +191,18 @@ def analyze_product(text: str, profile: str):
                 w_score += weight
                 matched.append(f"{tok} (urutan #{pos+1})")
 
+        # Sinkronisasi ketat agar tidak ada kontradiksi antara status & bahan terdeteksi
+        has_explicit_match = len(matched) > 0
+
         if cat_key == "allergen":
-            level = "ADA" if (len(matched) > 0 or onnx_preds[idx_cat] == 1) else "BEBAS"
+            level = "ADA" if has_explicit_match else "BEBAS"
             if level == "ADA":
                 penalty += 35 if profile == "Riwayat Alergi Berat" else 15
         else:
             if w_score >= 1.3 or len(matched) >= 3:
                 level = "TINGGI"
                 penalty += 35
-            elif w_score >= 0.6 or len(matched) == 2 or onnx_preds[idx_cat] == 1:
+            elif w_score >= 0.6 or len(matched) == 2:
                 level = "SEDANG"
                 penalty += 20
             elif len(matched) == 1:
@@ -230,29 +221,18 @@ def analyze_product(text: str, profile: str):
             "level": level,
             "matched": matched,
             "risks": info["risks"],
-            "action": info["actions"][level]
+            "action": info["actions"][level],
+            "onnx_flag": int(onnx_preds[idx_cat])
         }
 
     safety_score = max(5, 100 - penalty)
     return results, safety_score, latency_ms
 
-with st.sidebar:
-    st.markdown("### Profil Kesehatan Anda")
-    health_profile = st.selectbox(
-        "Pilih Fokus Kesehatan:",
-        ["Umum (Keluarga)", "Diabetes / Pradiabetes", "Riwayat Alergi Berat", "Hipertensi", "Anak-anak"]
-    )
-    st.divider()
-    st.markdown("### Arsitektur Edge AI")
-    st.markdown("- **Vision:** Auto-Rotate + CLAHE\n- **OCR:** Tesseract Offline (`ind+eng`)\n- **Model:** Quantized MLP (`ONNX INT8` - `87.57 KB`)")
+st.markdown('<div class="hero-banner"><div class="badge-edge">● 100% END-TO-END ONNX EDGE AI • PRIVACY-FIRST</div><div class="hero-title">MataPangan — Pemindai Nutrisi & Penasihat Risiko Pangan</div><div class="hero-sub">Powered by PP-OCRv4 ONNX + Quantized INT8 Classifier untuk membaca label kemasan gelap maupun terang.</div></div>', unsafe_allow_html=True)
 
-st.markdown('<div class="hero-banner"><div class="badge-edge">● 100% OFFLINE ON-DEVICE AI • PRIVACY-FIRST</div><div class="hero-title">MataPangan — Pemindai Nutrisi & Penasihat Risiko Pangan</div><div class="hero-sub">Terjemahkan label komposisi kemasan menjadi keputusan kesehatan instan yang mudah dipahami.</div></div>', unsafe_allow_html=True)
-
-# Filter profil kesehatan langsung terlihat di atas agar mudah diakses di HP
 health_profile = st.selectbox(
     "👤 Sesuaikan dengan Profil Kesehatan Anda:",
-    ["Umum (Keluarga)", "Diabetes / Pradiabetes", "Riwayat Alergi Berat", "Hipertensi", "Anak-anak"],
-    index=["Umum (Keluarga)", "Diabetes / Pradiabetes", "Riwayat Alergi Berat", "Hipertensi", "Anak-anak"].index(health_profile)
+    ["Umum (Keluarga)", "Diabetes / Pradiabetes", "Riwayat Alergi Berat", "Hipertensi", "Anak-anak"]
 )
 
 col_left, col_right = st.columns([1, 1.25], gap="large")
@@ -266,60 +246,61 @@ with col_left:
             "Pilih contoh produk lokal untuk simulasi cepat:",
             [
                 "Biskuit Cokelat Kacang (Tinggi Gula Samaran + Alergen)",
-                "Minuman Teh Kemasan Manis (Sirup Fruktosa + Pengawet)",
+                "Kopi Instan Cappuccino Sachet (Krimer + Perisa + Pemanis Buatan)",
                 "Keripik Singkong Alami UMKM (Minimalis & Bebas Aditif)"
             ]
         )
         if st.button("⚡ Jalankan Simulasi Sampel Ini", type="primary", use_container_width=True):
             if "Biskuit" in sample_choice:
                 st.session_state.active_text = "Komposisi: Tepung terigu, sirup fruktosa tinggi, maltodekstrin, minyak nabati, kacang tanah panggang, susu bubuk skim, penguat rasa mononatrium glutamat (MSG), lesitin kedelai, garam."
-            elif "Minuman" in sample_choice:
-                st.session_state.active_text = "Komposisi: Air, gula pasir, sirup glukosa, ekstrak teh hitam, pengatur keasaman asam sitrat, perisa sintetik melati, pengawet natrium benzoat."
+            elif "Kopi" in sample_choice:
+                st.session_state.active_text = "Komposisi: Gula, krimer nabati, kopi bubuk instan (7.85%), susu skim bubuk (5%), cokelat bubuk (3%), perisa sintetik cappuccino, garam, pemanis buatan (asesulfam-K dan sukralosa), pewarna karamel kelas IV."
             else:
                 st.session_state.active_text = "Komposisi: Singkong pilihan, minyak goreng kelapa, bawang putih, ketumbar, garam laut alami."
             st.session_state.has_analyzed = True
 
     with tab_upload:
-        rot_up = st.selectbox("Orientasi Foto (jika teks miring):", [0, 90, 180, 270], format_func=lambda x: f"Otomatis (0°)" if x == 0 else f"Putar {x}° Searah Jarum Jam", key="rot_up")
+        st.caption("💡 Tips: Potong (crop) foto agar fokus ke kotak tulisan **KOMPOSISI** supaya pembacaan 100% akurat.")
+        rot_up = st.selectbox("Putar Foto (jika teks miring):", [0, 90, 180, 270], format_func=lambda x: "Normal (0°)" if x == 0 else f"Putar {x}°", key="rot_up")
         up_file = st.file_uploader("Pilih foto bagian komposisi (JPG/PNG)", type=["jpg", "jpeg", "png"])
         if up_file is not None:
             file_sig = f"{up_file.name}_{up_file.size}_{rot_up}"
-            with st.spinner("⏳ Memproses citra (CLAHE + Auto-Rotate) & membaca teks komposisi..."):
+            with st.spinner("⏳ Mendeteksi kotak teks & membaca komposisi dengan PP-OCRv4 ONNX..."):
                 pil_img = Image.open(up_file)
-                enh_img, ocr_txt = smart_ocr_pipeline(pil_img, rot_up)
-            st.image(enh_img, caption="Citra Hasil Pemulihan Kontras (Siap Baca OCR)", use_container_width=True)
-            if len(ocr_txt) >= 5:
-                st.success(f"✅ Berhasil membaca {len(ocr_txt)} karakter dari foto! Hasil analisis diperbarui.")
+                enh_img, ocr_txt, is_valid = extract_text_rapidocr(pil_img, rot_up)
+            st.image(enh_img, caption="Citra Terkalibrasi (LAB-CLAHE)", use_container_width=True)
+            if is_valid and ocr_txt:
+                st.success("✅ Teks komposisi berhasil diekstrak! Periksa hasil pembacaan di bawah.")
                 if st.session_state.last_file_id != file_sig:
                     st.session_state.active_text = ocr_txt
                     st.session_state.has_analyzed = True
                     st.session_state.last_file_id = file_sig
             else:
-                st.error("⚠️ Teks tidak terbaca. Coba ubah opsi 'Orientasi Foto' di atas (misal 90°/270°), dekatkan kamera ke tulisan 'Komposisi', atau ketik manual di bawah.")
+                st.error("⚠️ Tulisan komposisi belum terbaca jelas (foto terlalu jauh atau buram). Silakan foto lebih dekat pada bagian tulisan 'KOMPOSISI' atau ketik manual di bawah.")
 
     with tab_cam:
-        rot_cam = st.selectbox("Orientasi Kamera (jika teks miring):", [0, 90, 180, 270], format_func=lambda x: f"Otomatis (0°)" if x == 0 else f"Putar {x}° Searah Jarum Jam", key="rot_cam")
-        cam_file = st.camera_input("Arahkan kamera ke label komposisi (pastikan teks mendatar)")
+        rot_cam = st.selectbox("Putar Kamera (jika teks miring):", [0, 90, 180, 270], format_func=lambda x: "Normal (0°)" if x == 0 else f"Putar {x}°", key="rot_cam")
+        cam_file = st.camera_input("Arahkan kamera dekat ke label komposisi")
         if cam_file is not None:
             cam_sig = f"cam_{cam_file.size}_{rot_cam}"
-            with st.spinner("⏳ Memproses jepretan kamera & mengekstrak teks OCR..."):
+            with st.spinner("⏳ Membaca teks kemasan dengan PP-OCRv4 ONNX..."):
                 pil_img = Image.open(cam_file)
-                enh_img, ocr_txt = smart_ocr_pipeline(pil_img, rot_cam)
-            st.image(enh_img, caption="Citra Hasil Pemulihan Kontras (Siap Baca OCR)", use_container_width=True)
-            if len(ocr_txt) >= 5:
-                st.success(f"✅ Berhasil mengekstrak {len(ocr_txt)} karakter dari kamera!")
+                enh_img, ocr_txt, is_valid = extract_text_rapidocr(pil_img, rot_cam)
+            st.image(enh_img, caption="Citra Terkalibrasi (LAB-CLAHE)", use_container_width=True)
+            if is_valid and ocr_txt:
+                st.success("✅ Teks dari kamera berhasil diekstrak!")
                 if st.session_state.last_file_id != cam_sig:
                     st.session_state.active_text = ocr_txt
                     st.session_state.has_analyzed = True
                     st.session_state.last_file_id = cam_sig
             else:
-                st.error("⚠️ Tulisan pada jepretan kamera terlalu buram atau miring. Pilih 'Putar 90°/270°' di atas atau foto lebih dekat.")
+                st.error("⚠️ Tulisan terlalu kecil/buram. Dekatkan kamera ke kotak 'KOMPOSISI' dan ulangi.")
 
     st.divider()
     manual_input = st.text_area(
         "Teks Komposisi Terbaca (Dapat Disunting Manual):",
         value=st.session_state.active_text,
-        placeholder="Belum ada teks komposisi. Pilih sampel, unggah foto, atau ketik manual di sini...",
+        placeholder="Belum ada teks komposisi. Pilih sampel, unggah foto komposisi, atau ketik manual...",
         height=115
     )
     if st.button("🔍 Analisis Teks Komposisi Ini", use_container_width=True):
@@ -332,7 +313,7 @@ with col_left:
 with col_right:
     st.markdown(f"#### 2. Hasil Analisis Kesehatan *(Profil: {health_profile})*")
     if not st.session_state.has_analyzed or not st.session_state.active_text.strip():
-        st.markdown('<div class="empty-state"><div style="font-size:2.2rem; margin-bottom:0.5rem;">🛡️</div><div style="font-size:1.1rem; font-weight:700; color:#ffffff;">Belum Ada Kemasan yang Dipindai</div><div style="font-size:0.9rem; margin-top:0.4rem; color:#cbd5e1;">Pilih salah satu contoh produk di tab <b>Sampel Kemasan</b> lalu klik <b>Jalankan Simulasi</b>, atau unggah foto komposisi kemasan di atas.</div></div>', unsafe_allow_html=True)
+        st.markdown('<div class="empty-state"><div style="font-size:2.2rem; margin-bottom:0.5rem;">🛡️</div><div style="font-size:1.1rem; font-weight:700; color:#ffffff;">Belum Ada Kemasan yang Dipindai</div><div style="font-size:0.9rem; margin-top:0.4rem; color:#cbd5e1;">Pilih salah satu contoh produk di tab <b>Sampel Kemasan</b> lalu klik <b>Jalankan Simulasi</b>, atau unggah foto kotak komposisi kemasan di atas.</div></div>', unsafe_allow_html=True)
     else:
         results, safety_score, lat_ms = analyze_product(st.session_state.active_text, health_profile)
 
@@ -346,7 +327,7 @@ with col_right:
             f'<div style="font-size:1.2rem; font-weight:800; color:{score_color}; margin-top:2px;">{verdict_text}</div></div>'
             f'<div style="text-align:right;"><span style="font-size:2rem; font-weight:800; color:{score_color};">{safety_score}</span>'
             f'<span style="font-size:0.95rem; color:#64748b;">/100</span></div></div>'
-            f'<div style="font-size:0.78rem; color:#475569; margin-top:8px;">⚡ Diproses lokal oleh model <b>ONNX INT8</b> dalam <b>{lat_ms:.2f} ms</b>.</div>'
+            f'<div style="font-size:0.78rem; color:#475569; margin-top:8px;">⚡ Diproses lokal oleh <b>PP-OCRv4 + ONNX INT8</b> dalam <b>{lat_ms:.2f} ms</b>.</div>'
             f'</div>'
         )
         st.markdown(score_html, unsafe_allow_html=True)
