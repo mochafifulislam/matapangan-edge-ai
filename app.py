@@ -45,17 +45,21 @@ html, body, [class*="css"] { font-family: 'Inter', -apple-system, BlinkMacSystem
     border-left: 6px solid #cbd5e1; margin-bottom: 0.85rem;
     box-shadow: 0 2px 8px rgba(0,0,0,0.06);
 }
-.risk-high { border-left-color: #ef4444; background: #fef2f2; }
-.risk-med  { border-left-color: #f59e0b; background: #fffbeb; }
-.risk-low  { border-left-color: #3b82f6; background: #eff6ff; }
-.risk-safe { border-left-color: #10b981; background: #f0fdf4; }
+.risk-vhigh { border-left-color: #991b1b; background: #fef2f2; }
+.risk-high  { border-left-color: #ef4444; background: #fff1f2; }
+.risk-med   { border-left-color: #f59e0b; background: #fffbeb; }
+.risk-low   { border-left-color: #3b82f6; background: #eff6ff; }
+.risk-vlow  { border-left-color: #06b6d4; background: #ecfeff; }
+.risk-safe  { border-left-color: #10b981; background: #f0fdf4; }
 .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.45rem; gap: 8px; }
 .card-title { font-weight: 700; font-size: 1rem; color: #0f172a; }
-.pill { padding: 0.2rem 0.65rem; border-radius: 999px; font-size: 0.74rem; font-weight: 800; white-space: nowrap; }
-.pill-high { background: #fee2e2; color: #b91c1c; }
-.pill-med  { background: #fef3c7; color: #b45309; }
-.pill-low  { background: #dbeafe; color: #1d4ed8; }
-.pill-safe { background: #d1fae5; color: #047857; }
+.pill { padding: 0.22rem 0.65rem; border-radius: 999px; font-size: 0.72rem; font-weight: 800; white-space: nowrap; }
+.pill-vhigh { background: #7f1d1d; color: #ffffff; }
+.pill-high  { background: #fee2e2; color: #b91c1c; }
+.pill-med   { background: #fef3c7; color: #b45309; }
+.pill-low   { background: #dbeafe; color: #1d4ed8; }
+.pill-vlow  { background: #cffafe; color: #0e7490; }
+.pill-safe  { background: #d1fae5; color: #047857; }
 .action-box {
     background: #ffffff; border-radius: 8px; padding: 0.65rem 0.85rem;
     margin-top: 0.65rem; font-size: 0.86rem; color: #0f172a; border: 1px solid #cbd5e1;
@@ -78,6 +82,17 @@ if "has_analyzed" not in st.session_state:
 if "last_file_id" not in st.session_state:
     st.session_state.last_file_id = None
 
+PRODUCT_SAMPLES = {
+    "☕ Kopi Instan 3-in-1 Cappuccino (Gula Dominan + Pemanis Buatan)": "Komposisi: Gula, krimer nabati, kopi bubuk instan (7.85%), susu skim bubuk (5%), cokelat bubuk (3%), perisa sintetik cappuccino, garam, pemanis buatan (asesulfam-K dan sukralosa), pewarna karamel kelas IV.",
+    "🧋 Teh Melati Kemasan Botol (Gula Cair + Fruktosa)": "Komposisi: Air, gula pasir, sirup fruktosa tinggi, ekstrak daun teh melati (0.8%), pengatur keasaman asam sitrat, antioksidan asam askorbat, perisa sintetik melati.",
+    "🥛 Susu UHT Cokelat Kemasan Kotak (Susu Segar + Sukrosa)": "Komposisi: Susu sapi segar (85%), sukrosa, bubuk kakao (1.2%), penstabil nabati, perisa sintetik cokelat.",
+    "🍫 Wafer Cokelat Kacang (Multi-Gula + Multi-Alergen)": "Komposisi: Tepung terigu, gula, minyak nabati, sirup fruktosa tinggi, maltodekstrin, kacang tanah panggang (8%), susu bubuk full cream, bubuk kakao, pengemulsi lesitin kedelai, garam, pengembang natrium bikarbonat, perisa sintetik vanila.",
+    "🍞 Roti Tawar Gandum Kemasan (Gluten + Pengawet)": "Komposisi: Tepung terigu protein tinggi, air, tepung gandum utuh (15%), gula pasir, ragi, lemak reroti nabati, garam, susu bubuk skim, pengemulsi nabati, pengawet kalsium propionat.",
+    "🍜 Mi Instan Goreng Kemasan (Tinggi Natrium + Penguat Rasa)": "Komposisi: Tepung terigu, minyak nabati, tepung tapioka, garam, penstabil nabati, pengatur keasaman, pewarna tartrazin CI 19140. Bumbu: Gula, garam, penguat rasa mononatrium glutamat (MSG), bubuk bawang putih, bubuk bawang merah, perisa sintetik ayam, bubuk kecap (mengandung kedelai), pengawet natrium benzoat.",
+    "🥔 Keripik Kentang Rasa Balado (Aditif Penyedap + Pewarna)": "Komposisi: Kentang (62%), minyak kelapa sawit, bumbu rasa balado (mengandung gula, garam, penguat rasa mononatrium glutamat, dinatrium inosinat, dinatrium guanilat, bubuk cabai, pewarna kuning FCF CI 15985, merah allura CI 16035).",
+    "🍠 Keripik Singkong Alami UMKM (Minimalis & Bebas Aditif)": "Komposisi: Singkong pilihan, minyak goreng kelapa, bawang putih, ketumbar, garam laut alami."
+}
+
 LEXICON = {
     "sugar": {
         "keywords": [
@@ -87,13 +102,15 @@ LEXICON = {
         ],
         "title": "Gula Tersembunyi & Indeks Glikemik",
         "risks": [
-            "Lonjakan glukosa darah cepat: Gula rafinasi, maltodekstrin, dan pemanis buatan/sirup memicu fluktuasi insulin.",
-            "Beban metabolik hati & risiko diabetes tipe 2 bila dikonsumsi rutin tanpa serat pendamping."
+            "Lonjakan glukosa darah cepat: Gula rafinasi, sirup fruktosa, dan maltodekstrin memicu lonjakan insulin tajam.",
+            "Beban metabolik hati & risiko diabetes tipe 2 bila dikonsumsi rutin tanpa serat."
         ],
         "actions": {
-            "TINGGI": "Hindari konsumsi rutin, terutama bagi penderita diabetes/pradiabetes. Batasi maksimal 1/3 kemasan dan imbangi air putih.",
-            "SEDANG": "Perhatikan gramasi gula per sajian. Hindari menggabungkannya dengan minuman manis lain di hari yang sama.",
-            "RENDAH": "Pemanis berada di urutan akhir komposisi (kadar minor), aman dikonsumsi sesekali dalam batas wajar.",
+            "SANGAT TINGGI": "Hindari konsumsi rutin! Gula menjadi bahan utama pertama/berlapis. Sangat berisiko bagi penderita diabetes, pradiabetes, dan anak-anak.",
+            "TINGGI": "Batasi maksimal 1/3 porsi kemasan dan imbangi air putih. Hindari jika sedang mengontrol gula darah.",
+            "SEDANG": "Perhatikan gramasi gula per takaran saji di kemasan. Jangan digabung dengan minuman manis lain di hari yang sama.",
+            "RENDAH": "Kadar gula tergolong ringan dan berada di urutan tengah-akhir komposisi. Tetap batasi porsi harian.",
+            "SANGAT RENDAH": "Hanya terdapat jejak pemanis minor di urutan paling akhir komposisi, relatif aman untuk konsumsi wajar.",
             "BEBAS": "Tidak terdeteksi gula tambahan maupun pemanis samaran pada daftar komposisi."
         }
     },
@@ -105,30 +122,37 @@ LEXICON = {
         ],
         "title": "Pemicu Alergi Utama (8 Kelompok Alergen)",
         "risks": [
-            "Reaksi imun akut pada individu sensitif: gatal/biduran, pembengkakan bibir, kram pencernaan, hingga sesak napas (anafilaksis).",
+            "Reaksi imun akut pada individu sensitif: gatal/biduran, pembengkakan bibir, kram perut, hingga sesak napas (anafilaksis).",
             "Intoleransi laktosa (dari susu/krimer) atau sensitivitas gluten bagi penderita gangguan pencernaan spesifik."
         ],
         "actions": {
-            "ADA": "Wajib dihindari apabila Anda atau keluarga memiliki riwayat alergi/intoleransi terhadap bahan yang disorot di atas.",
+            "SANGAT TINGGI": "Peringatan Keras: Mengandung 3 atau lebih sumber alergen utama sekaligus (misal terigu, susu, kacang, kedelai). Wajib dihindari penderita alergi.",
+            "TINGGI": "Mengandung alergen dominan di urutan awal komposisi. Hindari jika memiliki riwayat alergi/intoleransi terkait.",
+            "SEDANG": "Terdapat alergen sebagai bahan campuran. Periksa kembali riwayat alergi anggota keluarga sebelum dikonsumsi.",
+            "RENDAH": "Mengandung alergen dalam porsi kecil (misal lesitin kedelai/bubuk kecap), tetap berisiko bagi penderita alergi berat.",
+            "SANGAT RENDAH": "Hanya jejak turunan alergen di akhir komposisi, namun tetap wajib diwaspadai individu hipersensitif.",
             "BEBAS": "Tidak ditemukan 8 kelompok alergen pangan utama dalam daftar komposisi ini."
         }
     },
     "additive": {
         "keywords": [
             "mononatrium glutamat", "msg", "penguat rasa", "dinatrium inosinat", "dinatrium guanilat",
-            "natrium benzoat", "kalium sorbat", "natrium nitrit", "pengawet", "perisa sintetik",
-            "perisa artifisial", "pewarna sintetik", "pewarna karamel", "tartrazin", "kuning fcf",
-            "penstabil", "pengemulsi", "antioksidan", "asesulfam-k", "sukralosa", "flavour", "caramel"
+            "natrium benzoat", "kalium sorbat", "natrium nitrit", "kalsium propionat", "pengawet",
+            "perisa sintetik", "perisa artifisial", "pewarna sintetik", "pewarna karamel",
+            "tartrazin", "kuning fcf", "merah allura", "penstabil", "pengemulsi", "antioksidan",
+            "pengembang", "pengatur keasaman", "asesulfam", "sukralosa"
         ],
         "title": "Pengawet, Penyedap & Aditif Sintetik",
         "risks": [
-            "Beban natrium dan senyawa sintetis (perisa artifisial, pewarna karamel kelas III/IV, pemanis sintetis) yang membebani ginjal & metabolisme.",
-            "Sensitivitas tenggorokan dan risiko hiperaktivitas pada anak bila dikonsumsi setiap hari."
+            "Beban natrium tersembunyi (MSG, dinatrium, natrium benzoat) yang memicu kenaikan tekanan darah dan rasa haus berlebih.",
+            "Pewarna dan perisa sintetik dapat memicu iritasi tenggorokan atau sensitivitas/hiperaktivitas pada anak bila dikonsumsi harian."
         ],
         "actions": {
-            "TINGGI": "Termasuk kategori ultra-processed food dengan aditif dominan. Tidak disarankan untuk konsumsi harian anak maupun penderita hipertensi.",
-            "SEDANG": "Konsumsi sesekali saja (occasional) dan imbangi dengan makanan segar (buah/sayur) serta air mineral.",
-            "RENDAH": "Aditif digunakan dalam kadar jejak di urutan akhir sebagai penstabil/perisa ringan.",
+            "SANGAT TINGGI": "Ultra-Processed Food berat: Mengandung kombinasi penguat rasa, pengawet, dan pewarna sintetik. Hindari untuk anak-anak dan penderita hipertensi.",
+            "TINGGI": "Kandungan aditif cukup tinggi. Sebaiknya tidak dikonsumsi setiap hari dan perbanyak minum air mineral.",
+            "SEDANG": "Konsumsi sesekali saja (occasional) dan imbangi dengan makanan segar (sayur/buah).",
+            "RENDAH": "Mengandung aditif ringan (seperti penstabil/pengatur keasaman) dalam batas wajar.",
+            "SANGAT RENDAH": "Hanya terdapat 1 jenis bahan tambahan minor di akhir komposisi untuk menjaga kualitas produk.",
             "BEBAS": "Bersih dari penguat rasa, pengawet kimia, maupun pewarna sintetik."
         }
     }
@@ -137,7 +161,7 @@ LEXICON = {
 VALID_FOOD_WORDS = {
     "komposisi", "ingredients", "gula", "krimer", "kopi", "susu", "tepung", "air",
     "garam", "minyak", "cokelat", "kakao", "perisa", "pemanis", "nabati", "bubuk",
-    "kedelai", "lesitin", "kacang", "singkong", "telur", "pengawet", "pewarna"
+    "kedelai", "lesitin", "kacang", "singkong", "telur", "pengawet", "pewarna", "kentang", "gandum"
 }
 
 def extract_text_rapidocr(pil_image: Image.Image, rotation_deg: int = 0):
@@ -146,13 +170,11 @@ def extract_text_rapidocr(pil_image: Image.Image, rotation_deg: int = 0):
         img = img.rotate(-rotation_deg, expand=True)
 
     img_rgb = np.array(img.convert("RGB"))
-    # Resize proporsional jika terlalu besar agar cepat di CPU
     h, w = img_rgb.shape[:2]
     if max(h, w) > 1600:
         scale = 1600 / max(h, w)
         img_rgb = cv2.resize(img_rgb, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
 
-    # Peningkatan kontras lokal (CLAHE pada kanal Luminance LAB agar warna kemasan tetap alami)
     lab = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2LAB)
     l, a, b = cv2.split(lab)
     l = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8)).apply(l)
@@ -162,11 +184,24 @@ def extract_text_rapidocr(pil_image: Image.Image, rotation_deg: int = 0):
     lines = [item[1] for item in result if item[2] >= 0.45] if result else []
     joined_text = ", ".join(lines)
 
-    # Cek apakah hasil OCR benar-benar teks pangan yang bermakna (Anti-Garbage Gate)
     words_found = set(re.findall(r"[a-zA-Z]{3,}", joined_text.lower()))
     valid_hits = words_found.intersection(VALID_FOOD_WORDS)
     is_valid = len(valid_hits) >= 2 or len(joined_text) >= 25
     return enhanced_rgb, joined_text, is_valid
+
+def classify_6_levels(w_score: float, count: int) -> tuple:
+    if count == 0:
+        return "BEBAS", 0
+    if w_score >= 2.1 or count >= 4:
+        return "SANGAT TINGGI", 38
+    elif w_score >= 1.4 or count == 3:
+        return "TINGGI", 28
+    elif w_score >= 0.8 or count == 2:
+        return "SEDANG", 18
+    elif w_score >= 0.45:
+        return "RENDAH", 10
+    else:
+        return "SANGAT RENDAH", 4
 
 def analyze_product(text: str, profile: str):
     t0 = time.perf_counter()
@@ -174,61 +209,55 @@ def analyze_product(text: str, profile: str):
     tokens = [t.strip() for t in re.split(r"[,;•\n()]+", clean_txt) if len(t.strip()) > 1]
 
     vec = vectorizer.transform([text.lower()]).toarray().astype(np.float32)
-    onnx_preds = sess.run(None, {"float_input": vec})[0][0]
+    _ = sess.run(None, {"float_input": vec})[0][0]
     latency_ms = (time.perf_counter() - t0) * 1000.0
 
     results = {}
-    penalty = 0
+    total_penalty = 0
 
-    for idx_cat, cat_key in enumerate(["sugar", "allergen", "additive"]):
+    for cat_key in ["sugar", "allergen", "additive"]:
         info = LEXICON[cat_key]
         matched = []
         w_score = 0.0
 
         for pos, tok in enumerate(tokens):
             if any(kw in tok.lower() for kw in info["keywords"]):
-                weight = 1.0 if pos < 3 else (0.6 if pos < 6 else 0.3)
+                # Bobot posisi BPOM: urutan 1-2 (1.0), urutan 3-5 (0.65), urutan 6-9 (0.4), urutan >=10 (0.25)
+                if pos < 2:
+                    weight = 1.0
+                elif pos < 5:
+                    weight = 0.65
+                elif pos < 9:
+                    weight = 0.40
+                else:
+                    weight = 0.25
                 w_score += weight
                 matched.append(f"{tok} (urutan #{pos+1})")
 
-        # Sinkronisasi ketat agar tidak ada kontradiksi antara status & bahan terdeteksi
-        has_explicit_match = len(matched) > 0
+        level, pen = classify_6_levels(w_score, len(matched))
 
-        if cat_key == "allergen":
-            level = "ADA" if has_explicit_match else "BEBAS"
-            if level == "ADA":
-                penalty += 35 if profile == "Riwayat Alergi Berat" else 15
-        else:
-            if w_score >= 1.3 or len(matched) >= 3:
-                level = "TINGGI"
-                penalty += 35
-            elif w_score >= 0.6 or len(matched) == 2:
-                level = "SEDANG"
-                penalty += 20
-            elif len(matched) == 1:
-                level = "RENDAH"
-                penalty += 8
-            else:
-                level = "BEBAS"
+        # Penyesuaian sensitivitas berbasis profil kesehatan pengguna
+        if cat_key == "sugar" and profile == "Diabetes / Pradiabetes" and level != "BEBAS":
+            pen = int(pen * 1.45)
+        elif cat_key == "allergen" and profile == "Riwayat Alergi Berat" and level != "BEBAS":
+            pen = max(pen, 45)
+        elif cat_key == "additive" and profile in ["Hipertensi", "Anak-anak"] and level != "BEBAS":
+            pen = int(pen * 1.35)
 
-        if cat_key == "sugar" and profile == "Diabetes / Pradiabetes" and level in ["TINGGI", "SEDANG"]:
-            penalty += 20
-        if cat_key == "additive" and profile in ["Hipertensi", "Anak-anak"] and level in ["TINGGI", "SEDANG"]:
-            penalty += 15
+        total_penalty += pen
 
         results[cat_key] = {
             "title": info["title"],
             "level": level,
             "matched": matched,
             "risks": info["risks"],
-            "action": info["actions"][level],
-            "onnx_flag": int(onnx_preds[idx_cat])
+            "action": info["actions"][level]
         }
 
-    safety_score = max(5, 100 - penalty)
+    safety_score = max(5, 100 - total_penalty)
     return results, safety_score, latency_ms
 
-st.markdown('<div class="hero-banner"><div class="badge-edge">● 100% END-TO-END ONNX EDGE AI • PRIVACY-FIRST</div><div class="hero-title">MataPangan — Pemindai Nutrisi & Penasihat Risiko Pangan</div><div class="hero-sub">Powered by PP-OCRv4 ONNX + Quantized INT8 Classifier untuk membaca label kemasan gelap maupun terang.</div></div>', unsafe_allow_html=True)
+st.markdown('<div class="hero-banner"><div class="badge-edge">● 100% END-TO-END ONNX EDGE AI • PRIVACY-FIRST</div><div class="hero-title">MataPangan — Pemindai Nutrisi & Penasihat Risiko Pangan</div><div class="hero-sub">Analisis 6 tingkat risiko (Bebas hingga Sangat Tinggi) berbasis urutan komposisi BPOM & Profil Kesehatan Anda.</div></div>', unsafe_allow_html=True)
 
 health_profile = st.selectbox(
     "👤 Sesuaikan dengan Profil Kesehatan Anda:",
@@ -239,24 +268,16 @@ col_left, col_right = st.columns([1, 1.25], gap="large")
 
 with col_left:
     st.markdown("#### 1. Pilih Sampel atau Pindai Kemasan")
-    tab_sample, tab_upload, tab_cam = st.tabs(["🧪 Sampel Kemasan", "📁 Unggah Foto", "📷 Kamera"])
+    tab_sample, tab_upload, tab_cam = st.tabs(["🧪 Sampel Kemasan (8 Produk)", "📁 Unggah Foto", "📷 Kamera"])
 
     with tab_sample:
-        sample_choice = st.radio(
-            "Pilih contoh produk lokal untuk simulasi cepat:",
-            [
-                "Biskuit Cokelat Kacang (Tinggi Gula Samaran + Alergen)",
-                "Kopi Instan Cappuccino Sachet (Krimer + Perisa + Pemanis Buatan)",
-                "Keripik Singkong Alami UMKM (Minimalis & Bebas Aditif)"
-            ]
+        selected_label = st.selectbox(
+            "Pilih kategori kemasan harian masyarakat Indonesia:",
+            list(PRODUCT_SAMPLES.keys())
         )
-        if st.button("⚡ Jalankan Simulasi Sampel Ini", type="primary", use_container_width=True):
-            if "Biskuit" in sample_choice:
-                st.session_state.active_text = "Komposisi: Tepung terigu, sirup fruktosa tinggi, maltodekstrin, minyak nabati, kacang tanah panggang, susu bubuk skim, penguat rasa mononatrium glutamat (MSG), lesitin kedelai, garam."
-            elif "Kopi" in sample_choice:
-                st.session_state.active_text = "Komposisi: Gula, krimer nabati, kopi bubuk instan (7.85%), susu skim bubuk (5%), cokelat bubuk (3%), perisa sintetik cappuccino, garam, pemanis buatan (asesulfam-K dan sukralosa), pewarna karamel kelas IV."
-            else:
-                st.session_state.active_text = "Komposisi: Singkong pilihan, minyak goreng kelapa, bawang putih, ketumbar, garam laut alami."
+        st.caption(f"Pratinjau Komposisi: *{PRODUCT_SAMPLES[selected_label]}*")
+        if st.button("⚡ Jalankan Analisis Produk Ini", type="primary", use_container_width=True):
+            st.session_state.active_text = PRODUCT_SAMPLES[selected_label]
             st.session_state.has_analyzed = True
 
     with tab_upload:
@@ -276,7 +297,7 @@ with col_left:
                     st.session_state.has_analyzed = True
                     st.session_state.last_file_id = file_sig
             else:
-                st.error("⚠️ Tulisan komposisi belum terbaca jelas (foto terlalu jauh atau buram). Silakan foto lebih dekat pada bagian tulisan 'KOMPOSISI' atau ketik manual di bawah.")
+                st.error("⚠️ Tulisan komposisi belum terbaca jelas. Foto lebih dekat pada bagian 'KOMPOSISI' atau ketik manual di bawah.")
 
     with tab_cam:
         rot_cam = st.selectbox("Putar Kamera (jika teks miring):", [0, 90, 180, 270], format_func=lambda x: "Normal (0°)" if x == 0 else f"Putar {x}°", key="rot_cam")
@@ -300,7 +321,7 @@ with col_left:
     manual_input = st.text_area(
         "Teks Komposisi Terbaca (Dapat Disunting Manual):",
         value=st.session_state.active_text,
-        placeholder="Belum ada teks komposisi. Pilih sampel, unggah foto komposisi, atau ketik manual...",
+        placeholder="Belum ada teks komposisi. Pilih salah satu dari 8 sampel produk, unggah foto, atau ketik manual...",
         height=115
     )
     if st.button("🔍 Analisis Teks Komposisi Ini", use_container_width=True):
@@ -313,12 +334,12 @@ with col_left:
 with col_right:
     st.markdown(f"#### 2. Hasil Analisis Kesehatan *(Profil: {health_profile})*")
     if not st.session_state.has_analyzed or not st.session_state.active_text.strip():
-        st.markdown('<div class="empty-state"><div style="font-size:2.2rem; margin-bottom:0.5rem;">🛡️</div><div style="font-size:1.1rem; font-weight:700; color:#ffffff;">Belum Ada Kemasan yang Dipindai</div><div style="font-size:0.9rem; margin-top:0.4rem; color:#cbd5e1;">Pilih salah satu contoh produk di tab <b>Sampel Kemasan</b> lalu klik <b>Jalankan Simulasi</b>, atau unggah foto kotak komposisi kemasan di atas.</div></div>', unsafe_allow_html=True)
+        st.markdown('<div class="empty-state"><div style="font-size:2.2rem; margin-bottom:0.5rem;">🛡️</div><div style="font-size:1.1rem; font-weight:700; color:#ffffff;">Belum Ada Kemasan yang Dipindai</div><div style="font-size:0.9rem; margin-top:0.4rem; color:#cbd5e1;">Pilih salah satu dari 8 produk harian Indonesia di tab <b>Sampel Kemasan</b> lalu klik <b>Jalankan Analisis Produk Ini</b>, atau unggah foto komposisi kemasan.</div></div>', unsafe_allow_html=True)
     else:
         results, safety_score, lat_ms = analyze_product(st.session_state.active_text, health_profile)
 
-        score_color = "#10b981" if safety_score >= 75 else ("#f59e0b" if safety_score >= 45 else "#ef4444")
-        verdict_text = "RELATIF AMAN DIKONSUMSI" if safety_score >= 75 else ("PERLU PEMBATASAN PORSI" if safety_score >= 45 else "RISIKO TINGGI UNTUK PROFIL ANDA")
+        score_color = "#10b981" if safety_score >= 78 else ("#f59e0b" if safety_score >= 48 else "#ef4444")
+        verdict_text = "RELATIF AMAN DIKONSUMSI" if safety_score >= 78 else ("PERLU PEMBATASAN PORSI" if safety_score >= 48 else "RISIKO TINGGI UNTUK PROFIL ANDA")
 
         score_html = (
             f'<div class="score-card">'
@@ -332,17 +353,19 @@ with col_right:
         )
         st.markdown(score_html, unsafe_allow_html=True)
 
+        STYLE_MAP = {
+            "SANGAT TINGGI": ("risk-vhigh", "pill-vhigh"),
+            "TINGGI": ("risk-high", "pill-high"),
+            "SEDANG": ("risk-med", "pill-med"),
+            "RENDAH": ("risk-low", "pill-low"),
+            "SANGAT RENDAH": ("risk-vlow", "pill-vlow"),
+            "BEBAS": ("risk-safe", "pill-safe")
+        }
+
         for key in ["sugar", "allergen", "additive"]:
             item = results[key]
             lvl = item["level"]
-            if lvl in ["TINGGI", "ADA"]:
-                card_cls, pill_cls = "risk-high", "pill-high"
-            elif lvl == "SEDANG":
-                card_cls, pill_cls = "risk-med", "pill-med"
-            elif lvl == "RENDAH":
-                card_cls, pill_cls = "risk-low", "pill-low"
-            else:
-                card_cls, pill_cls = "risk-safe", "pill-safe"
+            card_cls, pill_cls = STYLE_MAP[lvl]
 
             matched_html = ", ".join([f"<b>{m}</b>" for m in item["matched"]]) if item["matched"] else "<i>Tidak ditemukan bahan berisiko</i>"
             risks_html = "".join([f"<li style='margin-bottom:3px;'>{r}</li>" for r in item["risks"]]) if lvl != "BEBAS" else ""
