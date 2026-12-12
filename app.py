@@ -37,8 +37,15 @@ html, body, [class*="css"] { font-family: 'Inter', -apple-system, BlinkMacSystem
     padding: 2.2rem 1.5rem; text-align: center; color: #e2e8f0; margin-top: 0.5rem;
 }
 .score-card {
-    background: #ffffff; border-radius: 14px; padding: 1.2rem 1.4rem;
-    border: 1px solid #cbd5e1; box-shadow: 0 4px 12px rgba(0,0,0,0.08); margin-bottom: 1rem;
+    background: #ffffff; border-radius: 14px; padding: 1.25rem 1.45rem;
+    border: 1px solid #cbd5e1; box-shadow: 0 4px 14px rgba(0,0,0,0.08); margin-bottom: 1rem;
+}
+.summary-box {
+    background: #f8fafc; border-left: 4px solid #334155; border-radius: 8px;
+    padding: 0.75rem 0.95rem; margin-top: 0.85rem; font-size: 0.88rem; color: #1e293b; line-height: 1.5;
+}
+.progress-track {
+    width: 100%; height: 8px; background: #e2e8f0; border-radius: 999px; margin-top: 10px; overflow: hidden;
 }
 .risk-card {
     background: #ffffff; border-radius: 12px; padding: 1.05rem 1.25rem;
@@ -193,15 +200,61 @@ def classify_6_levels(w_score: float, count: int) -> tuple:
     if count == 0:
         return "BEBAS", 0
     if w_score >= 2.1 or count >= 4:
-        return "SANGAT TINGGI", 38
+        return "SANGAT TINGGI", 34
     elif w_score >= 1.4 or count == 3:
-        return "TINGGI", 28
+        return "TINGGI", 25
     elif w_score >= 0.8 or count == 2:
-        return "SEDANG", 18
+        return "SEDANG", 16
     elif w_score >= 0.45:
-        return "RENDAH", 10
+        return "RENDAH", 9
     else:
         return "SANGAT RENDAH", 4
+
+def build_overall_summary(score: int, results: dict, profile: str) -> tuple:
+    # Tentukan 6 kategori skor (0-100)
+    if score >= 90:
+        verdict = "SANGAT AMAN / ALAMI"
+        color = "#059669"
+        tier_desc = "Komposisi produk ini sangat bersih, minim pemrosesan pabrik, dan nyaris tidak mengandung bahan tambahan berisiko."
+    elif score >= 75:
+        verdict = "AMAN DIKONSUMSI"
+        color = "#10b981"
+        tier_desc = "Secara keseluruhan produk ini tergolong aman. Hanya terdapat sedikit komponen tambahan di urutan akhir dalam batas wajar."
+    elif score >= 60:
+        verdict = "CUKUP AMAN — PERHATIKAN PORSI"
+        color = "#0284c7"
+        tier_desc = "Produk ini masih dapat dikonsumsi sehari-hari, namun memiliki kandungan tertentu yang perlu dibatasi takaran sajinya."
+    elif score >= 45:
+        verdict = "WASPADA — KONSUMSI TERBATAS"
+        color = "#d97706"
+        tier_desc = "Produk ini mengandung kombinasi gula, alergen, atau zat aditif yang kurang ideal bila dikonsumsi terlalu sering."
+    elif score >= 25:
+        verdict = "KURANG DIREKOMENDASIKAN"
+        color = "#dc2626"
+        tier_desc = "Produk olahan tinggi dengan beberapa komponen berisiko di urutan awal komposisi yang membebani metabolisme."
+    else:
+        verdict = "RISIKO TINGGI — SEBAIKNYA HINDARI"
+        color = "#991b1b"
+        tier_desc = "Komposisi produk ini didominasi bahan berisiko tinggi dan sangat tidak disarankan untuk profil kesehatan Anda."
+
+    # Bangun sorotan dinamis berdasarkan temuan spesifik
+    highlights = []
+    for key, label in [("sugar", "gula/pemanis"), ("allergen", "pemicu alergi"), ("additive", "zat aditif sintetik")]:
+        lvl = results[key]["level"]
+        cnt = len(results[key]["matched"])
+        if lvl in ["SANGAT TINGGI", "TINGGI"]:
+            highlights.append(f"kandungan <b>{label}</b> tergolong <b>{lvl.lower()}</b> ({cnt} bahan)")
+        elif lvl == "SEDANG":
+            highlights.append(f"terdapat <b>{label}</b> tingkat <b>sedang</b> ({cnt} bahan)")
+
+    if highlights:
+        detail_str = " Secara spesifik, ditemukan " + ", serta ".join(highlights) + "."
+    else:
+        detail_str = " Tidak ditemukan lonjakan gula tersembunyi maupun zat aditif berat pada daftar bahan."
+
+    profile_note = f" Penilaian ini telah dikalibrasi khusus untuk profil <b>{profile}</b>."
+    full_summary = tier_desc + detail_str + profile_note
+    return verdict, color, full_summary
 
 def analyze_product(text: str, profile: str):
     t0 = time.perf_counter()
@@ -222,7 +275,6 @@ def analyze_product(text: str, profile: str):
 
         for pos, tok in enumerate(tokens):
             if any(kw in tok.lower() for kw in info["keywords"]):
-                # Bobot posisi BPOM: urutan 1-2 (1.0), urutan 3-5 (0.65), urutan 6-9 (0.4), urutan >=10 (0.25)
                 if pos < 2:
                     weight = 1.0
                 elif pos < 5:
@@ -236,7 +288,6 @@ def analyze_product(text: str, profile: str):
 
         level, pen = classify_6_levels(w_score, len(matched))
 
-        # Penyesuaian sensitivitas berbasis profil kesehatan pengguna
         if cat_key == "sugar" and profile == "Diabetes / Pradiabetes" and level != "BEBAS":
             pen = int(pen * 1.45)
         elif cat_key == "allergen" and profile == "Riwayat Alergi Berat" and level != "BEBAS":
@@ -337,18 +388,18 @@ with col_right:
         st.markdown('<div class="empty-state"><div style="font-size:2.2rem; margin-bottom:0.5rem;">🛡️</div><div style="font-size:1.1rem; font-weight:700; color:#ffffff;">Belum Ada Kemasan yang Dipindai</div><div style="font-size:0.9rem; margin-top:0.4rem; color:#cbd5e1;">Pilih salah satu dari 8 produk harian Indonesia di tab <b>Sampel Kemasan</b> lalu klik <b>Jalankan Analisis Produk Ini</b>, atau unggah foto komposisi kemasan.</div></div>', unsafe_allow_html=True)
     else:
         results, safety_score, lat_ms = analyze_product(st.session_state.active_text, health_profile)
-
-        score_color = "#10b981" if safety_score >= 78 else ("#f59e0b" if safety_score >= 48 else "#ef4444")
-        verdict_text = "RELATIF AMAN DIKONSUMSI" if safety_score >= 78 else ("PERLU PEMBATASAN PORSI" if safety_score >= 48 else "RISIKO TINGGI UNTUK PROFIL ANDA")
+        verdict_text, score_color, general_summary = build_overall_summary(safety_score, results, health_profile)
 
         score_html = (
             f'<div class="score-card">'
-            f'<div style="display:flex; justify-content:space-between; align-items:center;">'
-            f'<div><div style="font-size:0.78rem; color:#475569; font-weight:700; text-transform:uppercase;">Indeks Keamanan Pangan Personal</div>'
-            f'<div style="font-size:1.2rem; font-weight:800; color:{score_color}; margin-top:2px;">{verdict_text}</div></div>'
-            f'<div style="text-align:right;"><span style="font-size:2rem; font-weight:800; color:{score_color};">{safety_score}</span>'
+            f'<div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">'
+            f'<div><div style="font-size:0.76rem; color:#475569; font-weight:700; text-transform:uppercase;">Indeks Keamanan Pangan Personal</div>'
+            f'<div style="font-size:1.18rem; font-weight:800; color:{score_color}; margin-top:2px;">{verdict_text}</div></div>'
+            f'<div style="text-align:right; white-space:nowrap;"><span style="font-size:2.1rem; font-weight:800; color:{score_color};">{safety_score}</span>'
             f'<span style="font-size:0.95rem; color:#64748b;">/100</span></div></div>'
-            f'<div style="font-size:0.78rem; color:#475569; margin-top:8px;">⚡ Diproses lokal oleh <b>PP-OCRv4 + ONNX INT8</b> dalam <b>{lat_ms:.2f} ms</b>.</div>'
+            f'<div class="progress-track"><div style="width:{safety_score}%; height:100%; background:{score_color}; border-radius:999px;"></div></div>'
+            f'<div class="summary-box" style="border-left-color:{score_color};"><b>Ringkasan Penjelasan Umum:</b><br>{general_summary}</div>'
+            f'<div style="font-size:0.76rem; color:#64748b; margin-top:8px;">⚡ Diproses lokal oleh <b>PP-OCRv4 + ONNX INT8</b> dalam <b>{lat_ms:.2f} ms</b>.</div>'
             f'</div>'
         )
         st.markdown(score_html, unsafe_allow_html=True)
